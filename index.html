@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>PuzzleAR Real — Sistema Solar Accesible</title>
+<meta name="description" content="Rompecabezas AR accesible con cámara real, narración, subtítulos y controles alternativos">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<!-- A-Frame + AR.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/aframe/1.4.2/aframe.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/ar.js@2.2.2/aframe/build/aframe-ar.min.js"></script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=DM+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+
+<style>
+/* ===================== RESET & TOKENS ===================== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #070c18;
+  --s1:       #0f1729;
+  --s2:       #17233a;
+  --s3:       #1f2f4d;
+  --accent:   #38bdf8;
+  --accent2:  #818cf8;
+  --accent3:  #34d399;
+  --warn:     #fbbf24;
+  --danger:   #f87171;
+  --text:     #eef4ff;
+  --text2:    #8ba3c7;
+  --text3:    #4a6080;
+  --border:   rgba(56,189,248,0.15);
+  --r:        12px;
+  --fh:       'Sora', sans-serif;
+  --fb:       'DM Sans', sans-serif;
+  --fs:       1;
+}
+body.hc {
+  --bg: #000; --s1: #0d0d0d; --s2: #161616; --s3: #202020;
+  --accent: #00ffff; --accent2: #ffff00; --accent3: #00ff88;
+  --warn: #ffcc00; --danger: #ff3333;
+  --text: #fff; --text2: #e0e0e0; --text3: #aaa;
+  --border: rgba(0,255,255,0.35);
+}
+
+html { font-size: calc(16px * var(--fs)); }
+body { font-family: var(--fb); background: var(--bg); color: var(--text);
+       overflow: hidden; height: 100dvh; width: 100dvw; }
+
+/* ===================== A-FRAME CANVAS ===================== */
+a-scene { position: fixed; inset: 0; z-index: 0; }
+
+/* ===================== UI OVERLAY ===================== */
+#ui {
+  position: fixed; inset: 0; z-index: 10;
+  pointer-events: none;
+  display: flex; flex-direction: column;
+}
+
+/* ---- Barra accesibilidad ---- */
+#a11y-bar {
+  pointer-events: all;
+  background: rgba(7,12,24,0.88);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 10px;
+  flex-wrap: wrap;
+}
+#a11y-bar .lbl { font-size: .7rem; color: var(--text3); margin-right: 2px; }
+
+.ab {
+  background: var(--s2); border: 1px solid var(--border);
+  color: var(--text); border-radius: 7px;
+  padding: 5px 10px; font-size: .75rem;
+  font-family: var(--fb); cursor: pointer;
+  min-height: 32px; transition: all .15s;
+}
+.ab:hover, .ab:focus { background: var(--accent); color: #000;
+  outline: 2px solid var(--accent2); outline-offset: 2px; }
+.ab.on { background: var(--accent); color: #000; font-weight: 600; }
+#fs-lbl { font-size: .72rem; color: var(--accent); font-weight: 700;
+          min-width: 34px; text-align: center; }
+
+/* ---- Header ---- */
+#hdr {
+  pointer-events: all;
+  background: rgba(7,12,24,0.8);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 14px;
+  display: flex; align-items: center; gap: 10px;
+}
+#hdr .logo { font-size: 1.5rem; }
+#hdr h1 { font-family: var(--fh); font-size: .95rem; font-weight: 700; }
+#hdr p  { font-size: .68rem; color: var(--text2); }
+#voice-ind {
+  margin-left: auto; display: flex; align-items: center; gap: 6px;
+  font-size: .7rem; color: var(--text2);
+}
+.vdot { width: 8px; height: 8px; border-radius: 50%; background: var(--text3); }
+.vdot.on { background: var(--danger); animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity:.3; } }
+
+/* ===================== MIDDLE: espacio AR libre ===================== */
+#ar-space { flex: 1; pointer-events: none; position: relative; }
+
+/* Crosshair central */
+#crosshair {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%,-50%);
+  width: 48px; height: 48px;
+  pointer-events: none;
+}
+#crosshair::before, #crosshair::after {
+  content: ''; position: absolute;
+  background: rgba(56,189,248,0.7);
+  border-radius: 2px;
+}
+#crosshair::before { width: 2px; height: 100%; top: 0; left: 50%; transform: translateX(-50%); }
+#crosshair::after  { height: 2px; width: 100%; top: 50%; left: 0; transform: translateY(-50%); }
+
+/* Indicador marcador detectado */
+#marker-badge {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  background: rgba(7,12,24,0.85); border: 1px solid var(--border);
+  border-radius: 20px; padding: 5px 14px;
+  font-size: .72rem; color: var(--text2); white-space: nowrap;
+  transition: all .3s;
+}
+#marker-badge.found { border-color: var(--accent3); color: var(--accent3); }
+
+/* ===================== PANEL INFO PIEZA ===================== */
+#piece-panel {
+  pointer-events: all;
+  background: rgba(7,12,24,0.9);
+  backdrop-filter: blur(14px);
+  border-top: 1px solid var(--border);
+  border-radius: 18px 18px 0 0;
+  padding: 12px 14px 8px;
+  transition: transform .3s ease;
+}
+#piece-panel.hidden { transform: translateY(80%); }
+
+#piece-row {
+  display: flex; align-items: flex-start; gap: 12px;
+  margin-bottom: 10px;
+}
+#piece-emoji-big { font-size: 2.4rem; flex-shrink: 0; }
+#piece-panel h2 { font-family: var(--fh); font-size: .95rem; color: var(--accent); font-weight: 700; }
+#piece-panel p  { font-size: .78rem; color: var(--text2); line-height: 1.45; margin-top: 3px; }
+
+/* Barra subtítulos */
+#subs {
+  background: rgba(0,0,0,0.85);
+  border: 1.5px solid var(--accent2);
+  border-radius: 8px;
+  padding: 7px 12px;
+  min-height: 36px;
+  font-size: .82rem; color: #fff;
+  line-height: 1.4; text-align: center;
+  margin-bottom: 10px;
+  transition: opacity .3s;
+}
+#subs.off { opacity: 0; pointer-events: none; }
+.sh { color: var(--accent); font-weight: 600; }
+
+/* Grid botones alternos */
+#ctrl-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.cbtn {
+  background: var(--s2); border: 1px solid var(--border);
+  border-radius: 10px; color: var(--text);
+  font-family: var(--fb); font-size: .72rem; font-weight: 600;
+  padding: 10px 4px;
+  cursor: pointer; display: flex; flex-direction: column;
+  align-items: center; gap: 4px;
+  min-height: 58px; transition: all .18s;
+  pointer-events: all;
+}
+.cbtn:hover, .cbtn:focus {
+  background: var(--s3); border-color: var(--accent);
+  outline: 2px solid var(--accent2); outline-offset: 2px;
+}
+.cbtn .ci { font-size: 1.3rem; }
+.cbtn.prime {
+  background: linear-gradient(135deg,rgba(56,189,248,.22),rgba(129,140,248,.22));
+  border-color: var(--accent); color: var(--accent);
+}
+.cbtn.prime:hover { background: linear-gradient(135deg,rgba(56,189,248,.4),rgba(129,140,248,.4)); }
+
+/* Progreso */
+#prog-row { display: flex; align-items: center; gap: 8px; }
+#prog-track { flex: 1; height: 6px; background: var(--s2); border-radius: 100px; overflow: hidden; }
+#prog-fill { height: 100%; background: linear-gradient(90deg,var(--accent3),var(--accent));
+             border-radius: 100px; transition: width .5s ease; width: 0%; }
+#prog-lbl { font-size: .7rem; color: var(--text2); white-space: nowrap; }
+
+/* ===================== PANEL MARCADORES (modal deslizable) ===================== */
+#markers-panel {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(0,0,0,0.7); backdrop-filter: blur(6px);
+  display: none; align-items: flex-end; justify-content: center;
+}
+#markers-panel.show { display: flex; }
+#markers-inner {
+  background: var(--s1); border-top: 2px solid var(--accent);
+  border-radius: 20px 20px 0 0;
+  width: 100%; max-width: 480px;
+  max-height: 85dvh; overflow-y: auto;
+  padding: 20px 16px 30px;
+  animation: slide-up .3s ease;
+}
+@keyframes slide-up { from { transform: translateY(50%); opacity: 0; } }
+#markers-inner h2 { font-family: var(--fh); font-size: 1rem; font-weight: 700; margin-bottom: 4px; }
+#markers-inner .sub { font-size: .78rem; color: var(--text2); margin-bottom: 16px; }
+.mk-close {
+  float: right; background: var(--s3); border: 1px solid var(--border);
+  border-radius: 8px; color: var(--text); padding: 4px 12px;
+  font-size: .78rem; cursor: pointer;
+}
+
+.marker-item {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--s2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 12px; margin-bottom: 8px;
+}
+.marker-item.placed { border-color: var(--accent3); }
+.mk-num {
+  width: 36px; height: 36px; flex-shrink: 0;
+  background: var(--s3); border: 1px solid var(--border);
+  border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  font-family: var(--fh); font-size: .85rem; font-weight: 700; color: var(--accent);
+}
+.mk-info h3 { font-size: .85rem; font-weight: 600; }
+.mk-info p  { font-size: .72rem; color: var(--text2); }
+.mk-badge {
+  margin-left: auto; font-size: .65rem; padding: 3px 8px;
+  border-radius: 100px; background: var(--s3); color: var(--text3); font-weight: 600;
+}
+.marker-item.placed .mk-badge { background: rgba(52,211,153,.2); color: var(--accent3); }
+
+/* Marcador SVG imprimible */
+.mk-svg-wrap {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  margin-top: 8px; padding: 8px; background: #fff; border-radius: 8px;
+}
+.mk-svg-wrap svg { width: 80px; height: 80px; }
+.mk-svg-wrap .mk-lbl { font-size: .65rem; color: #333; font-family: monospace; }
+
+/* ===================== PANEL VICTORIA ===================== */
+#win-modal {
+  position: fixed; inset: 0; z-index: 80;
+  background: rgba(0,0,0,0.82); backdrop-filter: blur(8px);
+  display: none; align-items: center; justify-content: center; padding: 20px;
+}
+#win-modal.show { display: flex; }
+.win-card {
+  background: var(--s1); border: 2px solid var(--accent3);
+  border-radius: 22px; padding: 30px 26px; text-align: center;
+  max-width: 340px; width: 100%;
+  animation: pop .4s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes pop { from { transform: scale(.5); opacity: 0; } }
+.win-card h2 { font-family: var(--fh); font-size: 1.6rem; color: var(--accent3); margin: 10px 0 6px; }
+.win-card p { color: var(--text2); font-size: .85rem; line-height: 1.5; }
+.win-btn { margin-top: 18px; background: var(--accent3); border: none;
+           border-radius: 10px; color: #000; font-family: var(--fh);
+           font-size: .95rem; font-weight: 700; padding: 12px 28px;
+           cursor: pointer; width: 100%; min-height: 48px; }
+
+/* ===================== TOAST ===================== */
+#toasts { position: fixed; top: 120px; right: 12px; z-index: 90;
+          display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.toast {
+  background: var(--s2); border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px; padding: 8px 14px;
+  font-size: .78rem; max-width: 220px;
+  animation: tin .25s ease; color: var(--text);
+}
+.toast.ok { border-left-color: var(--accent3); }
+.toast.wn { border-left-color: var(--warn); }
+@keyframes tin { from { opacity:0; transform: translateX(20px); } }
+
+/* ===================== SKIP LINK ===================== */
+#skip { position: absolute; top: -50px; left: 0;
+        background: var(--accent); color: #000; padding: 8px 16px;
+        font-weight: 700; z-index: 999; text-decoration: none;
+        border-radius: 0 0 8px 0; }
+#skip:focus { top: 0; }
+
+/* ===================== PANTALLA INICIO ===================== */
+#splash {
+  position: fixed; inset: 0; z-index: 200;
+  background: var(--bg);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.splash-card {
+  background: var(--s1); border: 1px solid var(--border);
+  border-radius: 22px; padding: 28px 22px; max-width: 400px; width: 100%;
+  text-align: center; max-height: 90dvh; overflow-y: auto;
+}
+.splash-icon { font-size: 3rem; margin-bottom: 10px; }
+.splash-card h1 { font-family: var(--fh); font-size: 1.5rem; font-weight: 800;
+                  margin-bottom: 6px; }
+.splash-card .desc { font-size: .82rem; color: var(--text2); line-height: 1.5;
+                     margin-bottom: 18px; }
+.splash-steps { text-align: left; margin-bottom: 20px; display: flex; flex-direction: column; gap: 8px; }
+.step {
+  display: flex; align-items: flex-start; gap: 10px;
+  background: var(--s2); border-radius: 10px; padding: 10px 12px;
+  font-size: .8rem; color: var(--text2);
+}
+.step-n {
+  width: 24px; height: 24px; border-radius: 50%; background: var(--accent);
+  color: #000; font-weight: 700; font-size: .75rem;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.start-btn {
+  background: linear-gradient(135deg,var(--accent),var(--accent2));
+  border: none; border-radius: 12px; color: #000;
+  font-family: var(--fh); font-size: 1rem; font-weight: 700;
+  padding: 14px 28px; cursor: pointer; width: 100%; min-height: 50px;
+  transition: transform .2s;
+}
+.start-btn:hover { transform: scale(1.02); }
+
+:focus-visible { outline: 3px solid var(--accent2); outline-offset: 2px; }
+</style>
+</head>
+<body>
+
+<a href="#ui" id="skip">Saltar al contenido principal</a>
+
+<!-- ==================== PANTALLA DE INICIO ==================== -->
+<div id="splash" role="dialog" aria-modal="true" aria-labelledby="splash-title">
+  <div class="splash-card">
+    <div class="splash-icon" aria-hidden="true">🧩</div>
+    <h1 id="splash-title">PuzzleAR Real</h1>
+    <p class="desc">Rompecabezas del Sistema Solar con <strong>Realidad Aumentada real</strong> usando la cámara de tu dispositivo y marcadores imprimibles.</p>
+
+    <div class="splash-steps" role="list" aria-label="Pasos para jugar">
+      <div class="step" role="listitem">
+        <span class="step-n" aria-hidden="true">1</span>
+        <span>Imprime los <strong>marcadores AR</strong> (botón "Marcadores" en el juego) o ábrelos en otra pantalla.</span>
+      </div>
+      <div class="step" role="listitem">
+        <span class="step-n" aria-hidden="true">2</span>
+        <span>Toca <strong>Comenzar</strong> y permite acceso a la cámara cuando el navegador lo solicite.</span>
+      </div>
+      <div class="step" role="listitem">
+        <span class="step-n" aria-hidden="true">3</span>
+        <span>Apunta la cámara a un marcador — la pieza del rompecabezas aparecerá en AR.</span>
+      </div>
+      <div class="step" role="listitem">
+        <span class="step-n" aria-hidden="true">4</span>
+        <span>Toca la pieza o usa el botón <strong>Colocar</strong> para añadirla al puzzle.</span>
+      </div>
+    </div>
+
+    <div style="background:var(--s2);border-radius:10px;padding:10px;margin-bottom:18px;font-size:.75rem;color:var(--text2)">
+      ⚠️ Requiere: <strong>Chrome/Edge</strong> en Android o iOS Safari 16+. La cámara se activa solo al comenzar.
+    </div>
+
+    <button class="start-btn" id="btn-start" aria-label="Comenzar juego y activar cámara AR">🚀 Comenzar</button>
+  </div>
+</div>
+
+<!-- ==================== ESCENA A-FRAME AR ==================== -->
+<!--
+  AR.js con Hiro markers (8 marcadores distintos usando patternUrl)
+  Cada pieza del Sistema Solar está asignada a un marcador diferente.
+  Los marcadores se pueden imprimir desde el panel de marcadores.
+-->
+<a-scene id="arscene"
+  embedded
+  arjs="sourceType: webcam; debugUIEnabled: false; detectionMode: mono_and_matrix; matrixCodeType: 3x3;"
+  vr-mode-ui="enabled: false"
+  renderer="logarithmicDepthBuffer: true; antialias: true;"
+  loading-screen="enabled: false"
+  style="display:none">
+
+  <a-assets>
+    <!-- Texturas de texto para etiquetas 3D -->
+  </a-assets>
+
+  <!-- ======== MARCADOR 0: Sol (Hiro) ======== -->
+  <a-marker preset="hiro" id="mk0" emitevents="true">
+    <a-entity id="piece-sol" position="0 0.5 0" visible="true">
+      <!-- Esfera del sol -->
+      <a-sphere radius="0.4" color="#fbbf24" roughness="0.3" metalness="0.1"
+                animation="property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear"
+                position="0 0 0"></a-sphere>
+      <!-- Corona -->
+      <a-torus radius="0.5" radius-tubular="0.03" color="#f59e0b" opacity="0.5"
+               animation="property: rotation; from: 0 0 0; to: 0 360 0; loop: true; dur: 4000; easing: linear"></a-torus>
+      <!-- Etiqueta flotante -->
+      <a-text value="El Sol\n☀️" align="center" color="#fbbf24" position="0 0.9 0"
+              scale="0.8 0.8 0.8" look-at="[camera]"></a-text>
+      <!-- Plano indicador coloca -->
+      <a-plane id="tap-sol" position="0 0 0" width="1.2" height="1.2"
+               color="#fbbf24" opacity="0.08" rotation="-90 0 0"
+               class="clickable" data-piece="sol"></a-plane>
+    </a-entity>
+  </a-marker>
+
+  <!-- ======== MARCADOR 1: Mercurio (Pattern 1) ======== -->
+  <a-marker type="pattern" url="https://cdn.jsdelivr.net/npm/ar.js@2.2.2/data/data/patt.hiro" id="mk1" emitevents="true">
+    <a-entity id="piece-mercurio" position="0 0.5 0">
+      <a-sphere radius="0.22" color="#94a3b8"
+                animation="property: rotation; to: 0 360 0; loop: true; dur: 3000; easing: linear"></a-sphere>
+      <a-text value="Mercurio\n⚫" align="center" color="#94a3b8" position="0 0.7 0"
+              scale="0.7 0.7 0.7" look-at="[camera]"></a-text>
+      <a-plane position="0 0 0" width="1" height="1" color="#94a3b8" opacity="0.08"
+               rotation="-90 0 0" class="clickable" data-piece="mercurio"></a-plane>
+    </a-entity>
+  </a-marker>
+
+  <!-- ======== MARCADOR 2: Venus (Kanji) ======== -->
+  <a-marker type="pattern" url="https://cdn.jsdelivr.net/npm/ar.js@2.2.2/data/data/patt.kanji" id="mk2" emitevents="true">
+    <a-entity id="piece-venus" position="0 0.5 0">
+      <a-sphere radius="0.35" color="#fde68a"
+                animation="property: rotation; to: 0 -360 0; loop: true; dur: 8000; easing: linear"></a-sphere>
+      <a-text value="Venus\n🟡" align="center" color="#fde68a" position="0 0.85 0"
+              scale="0.7 0.7 0.7" look-at="[camera]"></a-text>
+      <a-plane position="0 0 0" width="1.1" height="1.1" color="#fde68a" opacity="0.08"
+               rotation="-90 0 0" class="clickable" data-piece="venus"></a-plane>
+    </a-entity>
+  </a-marker>
+
+  <!-- ======== MARCADOR 3: Tierra (Matrix 3x3 id=0) ======== -->
+  <a-marker type="barcode" value="0" id="mk3" emitevents="true">
+    <a-entity id="piece-tierra" position="0 0.5 0">
+      <a-sphere radius="0.36" color="#3b82f6"
+                animation="property: rotation; to: 0 360 0; loop: true; dur: 7000; easing: linear"></a-sphere>
+      <!-- Luna orbitando -->
+      <a-entity animation="property: rotation; to: 0 360 0; loop: true; dur: 3500; easing: linear">
+        <a-sphere radius="0.1" color="#e2e8f0" position="0.55 0 0"></a-sphere>
+      </a-entity>
+      <a-text value="La Tierra\n🌍" align="center" color="#60a5fa" position="0 0.9 0"
+              scale="0.7 0.7 0.7" look-at="[camera]"></a-text>
+      <a-plane position="0 0 0" width="1.2" height="1.2" color="#3b82f6" opacity="0.08"
+               rotation="-90 0 0" class="clickable" data-piece="tierra"></a-plane>
+    </a-entity>
+  </a-marker>
+
+  <!-- ======== MARCADOR 4: Marte (Matrix id=1) ======== -->
+  <a-marker type="barcode" value="1" id="mk4" emitevents="true">
+    <a-entity id="piece-marte" position="0 0.5 0">
+      <a-sphere radius="0.28" color="#ef4444"
+                animation="property: rotation; to: 0 360 0; loop: true; dur: 7400; easing: linear"></a-sphere>
+      <a-text value="Marte\n🔴" align="center" color="#f87171" position="0 0.78 0"
+              scale="0.7 0.7 0.7" look-at="[camera]"></a-text>
+      <a-plane position="0 0 0" width="1" height="1" color="#ef4444" opacity="0.08"
+               rotation="-90 0 0" class="clickable" data-piece="marte"></a-plane>
+    </a-entity>
+  </a-marker>
+
+  <!-- ======== MARCADOR 5: Júpiter (Matrix id=2) ======== -->
+  <a-marker type="barcode" value="2" id="mk5" emitevents="true">
+    <a-entity id="piece-jupiter" position="0 0.5 0">
+      <a-sphere radius="0.55" color="#f97316"
+                animation="property: rotation; to: 0 360 0; loop: true; dur: 5000; easing: linear"></a-sphere>
+      <!-- Gran mancha roja simulada -->
+      <a-sphere radius="0.15" color="#dc2626" position="0.3 0.2 0.4"></a-sphere>
+      <a-text value="Júpiter\n🟠" align="center" color="#fb923c" position="0 1.1 0"
+              scale="0.8 0.8 0.8" look-at="[camera]"></a-text>
+      <a-plane position="0 0 0" width="1.5" height="1.5" color="#f97316" opacity="0.08"
+               rotation="-90 0 0" class="clickable" data-piece="jupiter"></a-plane>
+    </a-entity>
+  </a-marker>
+
+  <!-- ======== MARCADOR 6: Saturno (Matrix id=3) ======== -->
+  <a-marker type="barcode" value="3" id="mk6" emitevents="true">
+    <a-entity id="piece-saturno" position="0 0.5 0"
+              animation="property: rotation; to: 0 360 0; loop: true; dur: 9000; easing: linear">
+      <a-sphere radius="0.45" color="#a78bfa"></a-sphere>
+      <!-- Anillos -->
+      <a-torus radius="0.75" radius-tubular="0.08" color="#c4b5fd" opacity="0.7"
+               rotation="75 0 0"></a-torus>
+      <a-torus radius="0.95" radius-tubular="0.05" color="#8b5cf6" opacity="0.4"
+               rotation="75 0 0"></a-torus>
+    </a-entity>
+    <a-text value="Saturno\n🪐" align="center" color="#c4b5fd" position="0 1.3 0"
+            scale="0.8 0.8 0.8" look-at="[camera]"></a-text>
+    <a-plane position="0 0 0" width="1.8" height="1.8" color="#a78bfa" opacity="0.08"
+             rotation="-90 0 0" class="clickable" data-piece="saturno"></a-plane>
+  </a-marker>
+
+  <!-- ======== MARCADOR 7: Luna (Matrix id=4) ======== -->
+  <a-marker type="barcode" value="4" id="mk7" emitevents="true">
+    <a-entity id="piece-luna" position="0 0.5 0">
+      <a-sphere radius="0.25" color="#cbd5e1"
+                animation="property: rotation; to: 0 360 0; loop: true; dur: 11000; easing: linear"></a-sphere>
+      <!-- Cráteres -->
+      <a-sphere radius="0.06" color="#94a3b8" position="0.18 0.15 0.15"></a-sphere>
+      <a-sphere radius="0.04" color="#94a3b8" position="-0.15 0.18 0.1"></a-sphere>
+      <a-text value="La Luna\n🌙" align="center" color="#e2e8f0" position="0 0.72 0"
+              scale="0.7 0.7 0.7" look-at="[camera]"></a-text>
+      <a-plane position="0 0 0" width="1" height="1" color="#e2e8f0" opacity="0.06"
+               rotation="-90 0 0" class="clickable" data-piece="luna"></a-plane>
+    </a-entity>
+  </a-marker>
+
+  <!-- Cámara AR -->
+  <a-entity camera></a-entity>
+</a-scene>
+
+<!-- ==================== UI OVERLAY ==================== -->
+<div id="ui" aria-label="Interfaz del juego">
+
+  <!-- Barra accesibilidad -->
+  <div id="a11y-bar" role="toolbar" aria-label="Herramientas de accesibilidad">
+    <span class="lbl" aria-hidden="true">A11y:</span>
+    <button class="ab" id="btn-hc"   aria-pressed="false" aria-label="Alto contraste">◑ Contraste</button>
+    <button class="ab" id="btn-fd"   aria-label="Reducir texto">A-</button>
+    <span   id="fs-lbl" aria-live="polite" aria-label="Tamaño de texto">100%</span>
+    <button class="ab" id="btn-fu"   aria-label="Aumentar texto">A+</button>
+    <button class="ab on" id="btn-narr" aria-pressed="true"  aria-label="Narración">🔊 Narrar</button>
+    <button class="ab on" id="btn-subs" aria-pressed="true"  aria-label="Subtítulos">💬 Subs</button>
+    <button class="ab" id="btn-voice" aria-pressed="false" aria-label="Voz">🎤 Voz</button>
+    <button class="ab" id="btn-markers" aria-label="Ver marcadores para imprimir">🖨️ Marcadores</button>
+  </div>
+
+  <!-- Header -->
+  <div id="hdr">
+    <span class="logo" aria-hidden="true">🧩</span>
+    <div>
+      <h1>PuzzleAR — Sistema Solar</h1>
+      <p id="hdr-sub">Apunta la cámara a un marcador para ver la pieza</p>
+    </div>
+    <div id="voice-ind" role="status" aria-live="polite">
+      <div class="vdot" id="vdot"></div>
+      <span id="vstxt">Voz: off</span>
+    </div>
+  </div>
+
+  <!-- Espacio AR (centro libre) -->
+  <div id="ar-space" aria-hidden="true">
+    <div id="crosshair" role="presentation"></div>
+    <div id="marker-badge" aria-live="polite" role="status">Buscando marcador…</div>
+  </div>
+
+  <!-- Panel inferior -->
+  <div id="piece-panel" role="region" aria-label="Información de la pieza detectada">
+    <!-- Subtítulos -->
+    <div id="subs" role="log" aria-live="assertive" aria-label="Subtítulos de narración">
+      <span>Apunta la cámara a un <span class="sh">marcador impreso</span> para comenzar.</span>
+    </div>
+
+    <!-- Info pieza -->
+    <div id="piece-row">
+      <span id="piece-emoji-big" aria-hidden="true">🔭</span>
+      <div>
+        <h2 id="pname">Sin pieza detectada</h2>
+        <p  id="pdesc" aria-live="polite">Busca un marcador con la cámara.</p>
+      </div>
+    </div>
+
+    <!-- Controles alternativos -->
+    <div id="ctrl-grid" role="group" aria-label="Controles alternativos">
+      <button class="cbtn prime" id="btn-place" aria-label="Colocar pieza detectada en el rompecabezas">
+        <span class="ci" aria-hidden="true">📍</span>Colocar
+      </button>
+      <button class="cbtn" id="btn-narrate" aria-label="Narrar descripción de la pieza actual">
+        <span class="ci" aria-hidden="true">🔊</span>Narrar
+      </button>
+      <button class="cbtn" id="btn-hint" aria-label="Obtener pista">
+        <span class="ci" aria-hidden="true">💡</span>Pista
+      </button>
+      <button class="cbtn" id="btn-reset" aria-label="Reiniciar el rompecabezas">
+        <span class="ci" aria-hidden="true">🔄</span>Reiniciar
+      </button>
+    </div>
+
+    <!-- Progreso -->
+    <div id="prog-row">
+      <div id="prog-track" role="progressbar" aria-valuemin="0" aria-valuemax="8"
+           aria-valuenow="0" aria-label="Progreso del rompecabezas">
+        <div id="prog-fill"></div>
+      </div>
+      <span id="prog-lbl" aria-live="polite">0 / 8 piezas</span>
+    </div>
+  </div>
+
+</div><!-- /ui -->
+
+<!-- ==================== PANEL MARCADORES ==================== -->
+<div id="markers-panel" role="dialog" aria-modal="true" aria-labelledby="mk-title">
+  <div id="markers-inner">
+    <button class="mk-close" id="btn-close-mk" aria-label="Cerrar panel de marcadores">✕ Cerrar</button>
+    <h2 id="mk-title">🖨️ Marcadores AR Imprimibles</h2>
+    <p class="sub">Imprime estos marcadores y apunta la cámara hacia ellos. Cada uno activa una pieza del Sistema Solar. También puedes mostrarlos en otra pantalla.</p>
+
+    <div id="mk-list" role="list" aria-label="Lista de marcadores del puzzle">
+      <!-- Generado por JS -->
+    </div>
+  </div>
+</div>
+
+<!-- ==================== MODAL VICTORIA ==================== -->
+<div id="win-modal" role="dialog" aria-modal="true" aria-labelledby="win-ttl">
+  <div class="win-card">
+    <div style="font-size:2.5rem" aria-hidden="true">🎉</div>
+    <h2 id="win-ttl">¡Sistema Solar completado!</h2>
+    <p>Encontraste y colocaste todos los planetas y astros en el rompecabezas.</p>
+    <button class="win-btn" id="btn-win-restart">Jugar de nuevo</button>
+  </div>
+</div>
+
+<!-- Toasts -->
+<div id="toasts" aria-live="polite" aria-label="Notificaciones"></div>
+
+<!-- ==================== JS ==================== -->
+<script>
+/* ============================================================
+   DATOS DEL PUZZLE
+   markerId: coincide con el índice del marcador en la escena
+   markerType: hiro | pattern | barcode
+   markerValue: para barcode es el número, para pattern la URL
+============================================================ */
+const PIECES = [
+  { id:'sol',      emoji:'☀️', name:'El Sol',     color:'#fbbf24',
+    markerId:0, markerType:'hiro',    markerValue:'hiro',
+    desc:'El Sol es la estrella central de nuestro sistema solar. Tiene una masa 333,000 veces mayor que la Tierra y genera energía mediante fusión nuclear en su núcleo.' },
+  { id:'mercurio', emoji:'⚫', name:'Mercurio',   color:'#94a3b8',
+    markerId:1, markerType:'pattern', markerValue:'hiro',
+    desc:'Mercurio es el planeta más pequeño y cercano al Sol. No tiene atmósfera significativa y su superficie está cubierta de cráteres de impactos.' },
+  { id:'venus',    emoji:'🟡', name:'Venus',      color:'#fde68a',
+    markerId:2, markerType:'pattern', markerValue:'kanji',
+    desc:'Venus es el planeta más caliente del sistema solar con temperaturas de hasta 465 grados. Gira en dirección contraria a los demás planetas.' },
+  { id:'tierra',   emoji:'🌍', name:'La Tierra',  color:'#3b82f6',
+    markerId:3, markerType:'barcode', markerValue:'0',
+    desc:'La Tierra es nuestro hogar, el único planeta conocido con vida confirmada. Tiene agua líquida en superficie y una atmósfera protectora de oxígeno y nitrógeno.' },
+  { id:'marte',    emoji:'🔴', name:'Marte',      color:'#ef4444',
+    markerId:4, markerType:'barcode', markerValue:'1',
+    desc:'Marte es el planeta rojo. Tiene el volcán más grande del sistema solar, el Monte Olimpo, y es el objetivo principal para la exploración humana futura.' },
+  { id:'jupiter',  emoji:'🟠', name:'Júpiter',    color:'#f97316',
+    markerId:5, markerType:'barcode', markerValue:'2',
+    desc:'Júpiter es el planeta más grande del sistema solar. Su Gran Mancha Roja es una tormenta gigante activa desde hace más de 400 años.' },
+  { id:'saturno',  emoji:'🪐', name:'Saturno',    color:'#a78bfa',
+    markerId:6, markerType:'barcode', markerValue:'3',
+    desc:'Saturno es famoso por sus espectaculares anillos de hielo y roca. Tiene más de 80 lunas, siendo Titán la más grande, con atmósfera propia.' },
+  { id:'luna',     emoji:'🌙', name:'La Luna',    color:'#cbd5e1',
+    markerId:7, markerType:'barcode', markerValue:'4',
+    desc:'La Luna es el satélite natural de la Tierra. Sus fases influyen en las mareas y fue visitada por primera vez por astronautas en julio de 1969.' },
+];
+
+/* ============================================================
+   ESTADO
+============================================================ */
+let placed      = new Set();
+let activePiece = null;   // pieza actualmente detectada en cámara
+let narrOn      = true;
+let subsOn      = true;
+let hcOn        = false;
+let fsIdx       = 1;
+let voiceOn     = false;
+let recognition = null;
+const fsSteps   = [0.82, 1, 1.18, 1.38, 1.6];
+
+/* ============================================================
+   DOM SHORTCUTS
+============================================================ */
+const $ = id => document.getElementById(id);
+const pname     = $('pname');
+const pdesc     = $('pdesc');
+const pEmoji    = $('piece-emoji-big');
+const subsEl    = $('subs');
+const progFill  = $('prog-fill');
+const progLbl   = $('prog-lbl');
+const progTrack = $('prog-track');
+const mkBadge   = $('marker-badge');
+const hdrSub    = $('hdr-sub');
+
+/* ============================================================
+   INICIO
+============================================================ */
+$('btn-start').addEventListener('click', () => {
+  $('splash').style.display = 'none';
+  $('arscene').style.display = 'block';
+  initARListeners();
+  buildMarkersList();
+  speak('Bienvenido a PuzzleAR Real. Apunta la cámara a un marcador para detectar una pieza del Sistema Solar.');
+  showSub('Apunta la cámara a un <span class="sh">marcador impreso</span> para comenzar.');
+});
+
+/* ============================================================
+   AR.JS — LISTENERS DE MARCADORES
+   AR.js emite markerFound / markerLost en cada <a-marker>
+============================================================ */
+function initARListeners() {
+  const scene = $('arscene');
+
+  // Esperar a que A-Frame esté listo
+  scene.addEventListener('loaded', () => {
+    PIECES.forEach((piece, i) => {
+      const mkEl = document.getElementById(`mk${i}`);
+      if (!mkEl) return;
+
+      mkEl.addEventListener('markerFound', () => {
+        if (placed.has(piece.id)) return;
+        activePiece = piece;
+        onPieceDetected(piece);
+      });
+
+      mkEl.addEventListener('markerLost', () => {
+        if (activePiece && activePiece.id === piece.id) {
+          activePiece = null;
+          onPieceLost();
+        }
+      });
+
+      // Clic 3D en el plano de la pieza
+      const planeEl = scene.querySelector(`[data-piece="${piece.id}"]`);
+      if (planeEl) {
+        planeEl.addEventListener('click', () => {
+          if (activePiece && activePiece.id === piece.id) placePiece();
+        });
+      }
+    });
+  });
+}
+
+function onPieceDetected(piece) {
+  mkBadge.textContent = `✓ Marcador detectado: ${piece.name}`;
+  mkBadge.className = 'found';
+  hdrSub.textContent = `🔭 Viendo: ${piece.name}`;
+
+  pEmoji.textContent = piece.emoji;
+  pname.textContent  = piece.name;
+  pdesc.textContent  = piece.desc;
+
+  $('piece-panel').classList.remove('hidden');
+
+  if (narrOn) speak(`${piece.name}. ${piece.desc}`);
+  showSub(`<span class="sh">${piece.name}:</span> ${piece.desc.substring(0,90)}…`);
+  showToast(`🔭 ${piece.name} detectado`);
+}
+
+function onPieceLost() {
+  mkBadge.textContent = 'Buscando marcador…';
+  mkBadge.className   = '';
+  hdrSub.textContent  = 'Apunta la cámara a un marcador';
+  pname.textContent   = 'Sin pieza detectada';
+  pdesc.textContent   = 'Busca un marcador con la cámara.';
+  pEmoji.textContent  = '🔭';
+}
+
+/* ============================================================
+   COLOCAR PIEZA
+============================================================ */
+function placePiece() {
+  if (!activePiece) {
+    speak('No hay pieza detectada. Apunta la cámara a un marcador.');
+    showSub('No hay pieza detectada. Apunta la cámara a un <span class="sh">marcador</span>.');
+    return;
+  }
+  if (placed.has(activePiece.id)) {
+    speak(`${activePiece.name} ya fue colocado anteriormente.`);
+    return;
+  }
+
+  const piece = activePiece;
+  placed.add(piece.id);
+
+  // Animar desaparición del objeto 3D
+  const pieceEl3d = $('arscene').querySelector(`#piece-${piece.id}`);
+  if (pieceEl3d) {
+    pieceEl3d.setAttribute('animation__fadeout',
+      'property: scale; to: 0 0 0; dur: 400; easing: easeInBack');
+  }
+
+  updateProgress();
+  buildMarkersList(); // actualizar badges
+
+  const msg = `¡Excelente! ${piece.name} colocado en el rompecabezas.`;
+  speak(msg);
+  showSub(`<span class="sh">✓ ${piece.name}</span> colocado correctamente.`);
+  showToast(`✓ ${piece.name}`, 'ok');
+
+  activePiece = null;
+  onPieceLost();
+
+  if (placed.size === PIECES.length) setTimeout(showWin, 800);
+}
+
+/* ============================================================
+   CONTROLES
+============================================================ */
+$('btn-place').addEventListener('click', placePiece);
+
+$('btn-narrate').addEventListener('click', () => {
+  if (!activePiece) { speak('No hay pieza detectada.'); return; }
+  speak(`${activePiece.name}. ${activePiece.desc}`);
+  showSub(`<span class="sh">${activePiece.name}:</span> ${activePiece.desc}`);
+});
+
+$('btn-hint').addEventListener('click', () => {
+  const remaining = PIECES.filter(p => !placed.has(p.id));
+  if (remaining.length === 0) { speak('Ya completaste el rompecabezas.'); return; }
+  const next = remaining[0];
+  const hints = [
+    `Busca el marcador de ${next.name}. ${next.desc.split('.')[0]}.`,
+    `El siguiente por colocar es ${next.name}. Intenta con otro marcador.`,
+    `Quedan ${remaining.length} piezas. La próxima: ${next.name}.`
+  ];
+  const h = hints[Math.floor(Math.random() * hints.length)];
+  speak('Pista: ' + h);
+  showSub(`💡 <span class="sh">Pista:</span> ${h}`);
+  showToast('💡 ' + h);
+});
+
+$('btn-reset').addEventListener('click', resetGame);
+$('btn-win-restart').addEventListener('click', resetGame);
+
+function resetGame() {
+  placed.clear();
+  activePiece = null;
+  updateProgress();
+  buildMarkersList();
+  // Restaurar piezas 3D
+  PIECES.forEach(p => {
+    const el = $('arscene').querySelector(`#piece-${p.id}`);
+    if (el) el.setAttribute('scale', '1 1 1');
+  });
+  $('win-modal').classList.remove('show');
+  onPieceLost();
+  speak('Nuevo juego iniciado. ¡Busca los marcadores!');
+  showSub('Nuevo juego. Apunta la cámara a los <span class="sh">marcadores</span>.');
+  showToast('🔄 Reiniciado');
+}
+
+/* ============================================================
+   PROGRESO
+============================================================ */
+function updateProgress() {
+  const pct = (placed.size / PIECES.length) * 100;
+  progFill.style.width = pct + '%';
+  progLbl.textContent  = `${placed.size} / ${PIECES.length} piezas`;
+  progTrack.setAttribute('aria-valuenow', placed.size);
+}
+
+/* ============================================================
+   ACCESIBILIDAD — BARRA
+============================================================ */
+// Alto contraste
+$('btn-hc').addEventListener('click', () => {
+  hcOn = !hcOn;
+  document.body.classList.toggle('hc', hcOn);
+  $('btn-hc').classList.toggle('on', hcOn);
+  $('btn-hc').setAttribute('aria-pressed', hcOn);
+  const m = hcOn ? 'Alto contraste activado.' : 'Alto contraste desactivado.';
+  speak(m); showToast(m);
+});
+
+// Fuente
+$('btn-fu').addEventListener('click', () => {
+  if (fsIdx < fsSteps.length - 1) { fsIdx++; applyFs(); }
+});
+$('btn-fd').addEventListener('click', () => {
+  if (fsIdx > 0) { fsIdx--; applyFs(); }
+});
+function applyFs() {
+  const s = fsSteps[fsIdx];
+  document.documentElement.style.setProperty('--fs', s);
+  const pct = Math.round(s * 100) + '%';
+  $('fs-lbl').textContent = pct;
+  speak('Texto: ' + pct); showToast('Texto: ' + pct);
+}
+
+// Narración
+$('btn-narr').addEventListener('click', () => {
+  narrOn = !narrOn;
+  $('btn-narr').classList.toggle('on', narrOn);
+  $('btn-narr').setAttribute('aria-pressed', narrOn);
+  $('btn-narr').textContent = narrOn ? '🔊 Narrar' : '🔇 Narrar';
+  if (narrOn) speak('Narración activada.');
+  showToast(narrOn ? '🔊 ON' : '🔇 OFF');
+});
+
+// Subtítulos
+$('btn-subs').addEventListener('click', () => {
+  subsOn = !subsOn;
+  $('btn-subs').classList.toggle('on', subsOn);
+  $('btn-subs').setAttribute('aria-pressed', subsOn);
+  subsEl.classList.toggle('off', !subsOn);
+  speak(subsOn ? 'Subtítulos activados.' : 'Subtítulos desactivados.');
+  showToast(subsOn ? '💬 ON' : '💬 OFF');
+});
+
+// Marcadores
+$('btn-markers').addEventListener('click', () => {
+  $('markers-panel').classList.add('show');
+  speak('Panel de marcadores abierto. Imprime los marcadores para jugar.');
+});
+$('btn-close-mk').addEventListener('click', () => {
+  $('markers-panel').classList.remove('show');
+});
+
+/* ============================================================
+   COMANDOS DE VOZ
+============================================================ */
+$('btn-voice').addEventListener('click', toggleVoice);
+
+function toggleVoice() {
+  if (!('SpeechRecognition' in window) && !('webkitSpeechRecognition' in window)) {
+    showToast('⚠️ Voz no disponible. Usa Chrome.', 'wn');
+    speak('El reconocimiento de voz no está disponible. Usa Chrome en Android.');
+    return;
+  }
+  voiceOn = !voiceOn;
+  $('btn-voice').classList.toggle('on', voiceOn);
+  $('btn-voice').setAttribute('aria-pressed', voiceOn);
+  if (voiceOn) startVoice(); else stopVoice();
+}
+
+function startVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recognition = new SR();
+  recognition.lang = 'es-MX'; recognition.continuous = true; recognition.interimResults = false;
+  recognition.onstart = () => {
+    $('vdot').className = 'vdot on'; $('vstxt').textContent = 'Voz: activa';
+    speak('Comandos de voz activados.'); showToast('🎤 Escuchando…');
+  };
+  recognition.onresult = e => {
+    const cmd = e.results[e.results.length - 1][0].transcript.toLowerCase().trim();
+    showSub(`🎤 <span class="sh">"${cmd}"</span>`);
+    handleVoiceCmd(cmd);
+  };
+  recognition.onerror = e => { showToast('Error voz: ' + e.error, 'wn'); };
+  recognition.onend   = () => { if (voiceOn) recognition.start(); };
+  recognition.start();
+}
+function stopVoice() {
+  if (recognition) recognition.stop();
+  $('vdot').className = 'vdot'; $('vstxt').textContent = 'Voz: off';
+  showToast('🎤 Desactivada');
+}
+
+function handleVoiceCmd(cmd) {
+  if (cmd.includes('colocar') || cmd.includes('poner'))   { placePiece(); return; }
+  if (cmd.includes('narrar') || cmd.includes('describir')){ $('btn-narrate').click(); return; }
+  if (cmd.includes('pista') || cmd.includes('ayuda'))     { $('btn-hint').click(); return; }
+  if (cmd.includes('reiniciar') || cmd.includes('nuevo')) { resetGame(); return; }
+  if (cmd.includes('contraste'))  { $('btn-hc').click(); return; }
+  if (cmd.includes('marcadores')) { $('btn-markers').click(); return; }
+  speak(`No reconocí: ${cmd}. Prueba: colocar, narrar, pista, reiniciar.`);
+  showToast(`? "${cmd}"`, 'wn');
+}
+
+/* ============================================================
+   TTS
+============================================================ */
+function speak(text) {
+  if (!narrOn || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'es-MX'; u.rate = 0.93;
+  speechSynthesis.speak(u);
+}
+
+/* ============================================================
+   SUBTÍTULOS
+============================================================ */
+let stTimer;
+function showSub(html) {
+  if (!subsOn) return;
+  subsEl.innerHTML = `<span>${html}</span>`;
+  clearTimeout(stTimer);
+  stTimer = setTimeout(() => { subsEl.innerHTML = '<span>…</span>'; }, 6000);
+}
+
+/* ============================================================
+   TOASTS
+============================================================ */
+function showToast(msg, cls = '') {
+  const t = document.createElement('div');
+  t.className = `toast ${cls}`;
+  t.textContent = msg;
+  t.setAttribute('role', 'status');
+  $('toasts').appendChild(t);
+  setTimeout(() => t.remove(), 3000);
+}
+
+/* ============================================================
+   VICTORIA
+============================================================ */
+function showWin() {
+  $('win-modal').classList.add('show');
+  speak('¡Felicidades! Completaste el rompecabezas del Sistema Solar. Encontraste los 8 cuerpos celestes.');
+  showSub('<span class="sh">🎉 ¡Rompecabezas completado!</span> ¡Enhorabuena!');
+}
+
+/* ============================================================
+   PANEL DE MARCADORES
+   Genera SVGs de los marcadores + info de cada pieza
+============================================================ */
+function buildMarkersList() {
+  const list = $('mk-list');
+  list.innerHTML = '';
+
+  PIECES.forEach((p, i) => {
+    const isPlaced = placed.has(p.id);
+    const item = document.createElement('div');
+    item.className = 'marker-item' + (isPlaced ? ' placed' : '');
+    item.setAttribute('role', 'listitem');
+    item.innerHTML = `
+      <div class="mk-num" aria-hidden="true">${i + 1}</div>
+      <div class="mk-info" style="flex:1">
+        <h3>${p.emoji} ${p.name}</h3>
+        <p>${p.desc.substring(0, 60)}…</p>
+        <div class="mk-svg-wrap" style="margin-top:8px">
+          ${generateMarkerSVG(p.markerId, p.color)}
+          <span class="mk-lbl" aria-label="Tipo de marcador">
+            ${p.markerType === 'hiro' ? 'HIRO' : p.markerType === 'pattern' ? p.markerValue.toUpperCase() : `BARCODE #${p.markerValue}`}
+          </span>
+        </div>
+      </div>
+      <span class="mk-badge">${isPlaced ? '✓ Colocado' : `#${i + 1}`}</span>
+    `;
+    list.appendChild(item);
+  });
+}
+
+/* Genera un SVG representativo del marcador */
+function generateMarkerSVG(idx, color) {
+  const patterns = [
+    // HIRO-like
+    `<rect x="10" y="10" width="60" height="60" fill="black"/>
+     <rect x="18" y="18" width="44" height="44" fill="white"/>
+     <rect x="26" y="26" width="28" height="28" fill="black"/>
+     <rect x="34" y="34" width="12" height="12" fill="white"/>`,
+    // Pattern 1
+    `<rect x="10" y="10" width="60" height="60" fill="black"/>
+     <rect x="16" y="16" width="48" height="48" fill="white"/>
+     <rect x="24" y="24" width="32" height="8"  fill="black"/>
+     <rect x="24" y="40" width="32" height="8"  fill="black"/>
+     <rect x="24" y="32" width="8"  height="8"  fill="black"/>
+     <rect x="48" y="32" width="8"  height="8"  fill="black"/>`,
+    // Pattern 2 Kanji-like
+    `<rect x="10" y="10" width="60" height="60" fill="black"/>
+     <rect x="16" y="16" width="48" height="48" fill="white"/>
+     <rect x="30" y="20" width="20" height="4"  fill="black"/>
+     <rect x="24" y="28" width="32" height="4"  fill="black"/>
+     <rect x="30" y="36" width="8"  height="20" fill="black"/>
+     <rect x="42" y="36" width="8"  height="20" fill="black"/>`,
+    // Barcode 0
+    `<rect x="10" y="10" width="60" height="60" fill="black"/>
+     <rect x="16" y="16" width="48" height="48" fill="white"/>
+     <rect x="20" y="20" width="6" height="40" fill="black"/>
+     <rect x="30" y="20" width="4" height="40" fill="black"/>
+     <rect x="38" y="20" width="8" height="40" fill="black"/>
+     <rect x="50" y="20" width="4" height="40" fill="black"/>
+     <rect x="58" y="20" width="6" height="40" fill="black"/>`,
+    // Barcode 1
+    `<rect x="10" y="10" width="60" height="60" fill="black"/>
+     <rect x="16" y="16" width="48" height="48" fill="white"/>
+     <rect x="20" y="20" width="4" height="40" fill="black"/>
+     <rect x="28" y="20" width="8" height="40" fill="black"/>
+     <rect x="40" y="20" width="4" height="40" fill="black"/>
+     <rect x="48" y="20" width="8" height="40" fill="black"/>
+     <rect x="60" y="20" width="4" height="40" fill="black"/>`,
+    // Barcode 2
+    `<rect x="10" y="10" width="60" height="60" fill="black"/>
+     <rect x="16" y="16" width="48" height="48" fill="white"/>
+     <rect x="20" y="20" width="8" height="40" fill="black"/>
+     <rect x="32" y="20" width="4" height="40" fill="black"/>
+     <rect x="40" y="20" width="8" height="40" fill="black"/>
+     <rect x="52" y="20" width="4" height="40" fill="black"/>`,
+    // Barcode 3
+    `<rect x="10" y="10" width="60" height="60" fill="black"/>
+     <rect x="16" y="16" width="48" height="48" fill="white"/>
+     <rect x="20" y="20" width="4" height="20" fill="black"/>
+     <rect x="28" y="20" width="4" height="20" fill="black"/>
+     <rect x="20" y="44" width="4" height="16" fill="black"/>
+     <rect x="28" y="44" width="4" height="16" fill="black"/>
+     <rect x="40" y="20" width="8" height="40" fill="black"/>
+     <rect x="52" y="20" width="8" height="40" fill="black"/>`,
+    // Barcode 4
+    `<rect x="10" y="10" width="60" height="60" fill="black"/>
+     <rect x="16" y="16" width="48" height="48" fill="white"/>
+     <rect x="20" y="32" width="40" height="4" fill="black"/>
+     <rect x="36" y="20" width="4" height="40" fill="black"/>
+     <rect x="24" y="20" width="4" height="12" fill="black"/>
+     <rect x="52" y="20" width="4" height="12" fill="black"/>
+     <rect x="24" y="48" width="4" height="12" fill="black"/>
+     <rect x="52" y="48" width="4" height="12" fill="black"/>`,
+  ];
+  return `<svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg"
+    role="img" aria-label="Imagen del marcador ${idx + 1}"
+    style="background:#fff;border-radius:4px">
+    ${patterns[idx] || patterns[0]}
+    <rect x="4" y="4" width="72" height="72" fill="none" stroke="${color}" stroke-width="2" rx="3"/>
+  </svg>`;
+}
+
+/* ============================================================
+   TECLADO
+============================================================ */
+document.addEventListener('keydown', e => {
+  if ($('splash').style.display !== 'none') return;
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); placePiece(); }
+  if (e.key === 'n' || e.key === 'N') $('btn-narrate').click();
+  if (e.key === 'h' || e.key === 'H') $('btn-hint').click();
+  if (e.key === 'Escape') { $('markers-panel').classList.remove('show'); }
+});
+</script>
+</body>
+</html>
